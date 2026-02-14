@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>OleBall Pro - Ultimate Gameplay</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root { --red: #ff4b4b; --blue: #4b86ff; --green: #2d5a27; --bg: #0f0f0f; }
+        body { margin: 0; background: var(--bg); color: white; font-family: 'Segoe UI', system-ui; overflow: hidden; display: flex; align-items: center; justify-content: center; height: 100vh; }
+        
+        /* Menú Elegante */
+        #menu { position: fixed; inset: 0; background: rgba(10,10,10,0.95); display: flex; align-items: center; justify-content: center; z-index: 1000; backdrop-filter: blur(10px); }
+        .card { background: #1a1a1a; padding: 40px; border-radius: 20px; width: 340px; text-align: center; border: 1px solid #333; box-shadow: 0 25px 50px rgba(0,0,0,0.5); }
+        h1 { margin: 0 0 25px; font-weight: 900; letter-spacing: -1px; font-size: 32px; }
+        input { width: 100%; padding: 14px; margin: 10px 0; background: #0a0a0a; border: 1px solid #444; color: white; border-radius: 10px; box-sizing: border-box; transition: 0.3s; }
+        input:focus { border-color: var(--blue); outline: none; box-shadow: 0 0 10px rgba(75, 134, 255, 0.3); }
+        .btn { width: 100%; padding: 15px; cursor: pointer; border: none; border-radius: 10px; font-weight: bold; margin-top: 10px; transition: 0.2s; text-transform: uppercase; letter-spacing: 1px; }
+        .btn-host { background: var(--blue); color: white; box-shadow: 0 4px 15px rgba(75, 134, 255, 0.4); }
+        .btn-join { background: #333; color: white; }
+        .btn:hover { transform: translateY(-2px); filter: brightness(1.2); }
+
+        /* HUD Profesional */
+        #ui { display: none; flex-direction: column; align-items: center; width: 100%; }
+        #hud { display: flex; align-items: center; gap: 40px; background: rgba(0,0,0,0.8); padding: 15px 50px; border-radius: 0 0 20px 20px; border: 1px solid #333; border-top: none; position: absolute; top: 0; box-shadow: 0 5px 20px rgba(0,0,0,0.5); }
+        .score { font-size: 42px; font-weight: 900; font-variant-numeric: tabular-nums; }
+        #timer { font-family: monospace; font-size: 24px; color: #888; border-left: 1px solid #333; border-right: 1px solid #333; padding: 0 20px; }
+        
+        canvas { background: var(--green); border: 12px solid #222; border-radius: 10px; box-shadow: 0 0 60px rgba(0,0,0,0.7); }
+
+        /* Chat Flotante */
+        #chat-container { position: absolute; bottom: 30px; left: 30px; width: 320px; pointer-events: none; }
+        #chat-log { height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; mask-image: linear-gradient(transparent, black 20%); }
+        .chat-msg { background: rgba(0,0,0,0.6); padding: 6px 12px; border-radius: 8px; font-size: 13px; width: fit-content; border: 1px solid rgba(255,255,255,0.1); }
+        #chat-input { pointer-events: all; width: 100%; padding: 12px; background: rgba(0,0,0,0.9); border: 1px solid #444; color: white; border-radius: 12px; outline: none; }
+        
+        #room-info { position: absolute; bottom: 20px; right: 20px; font-size: 10px; color: #444; letter-spacing: 1px; }
+    </style>
+</head>
+<body>
+
+<div id="menu">
+    <div class="card">
+        <h1>OLE<span style="color:var(--blue)">BALL</span></h1>
+        <input type="text" id="nick" placeholder="NICKNAME" value="Jugador">
+        <input type="text" id="avatar" placeholder="AV (Máx 2)" maxlength="2">
+        <button class="btn btn-host" onclick="start(true)">Crear Sala</button>
+        <div style="margin:15px; font-size:12px; color:#555">O</div>
+        <input type="text" id="join-id" placeholder="ID DE LA SALA">
+        <button class="btn btn-join" onclick="start(false)">Unirse</button>
+        <p id="status" style="font-size:11px; color:#666; margin-top:15px"></p>
+    </div>
+</div>
+
+<div id="ui">
+    <div id="hud">
+        <div class="score" style="color:var(--red)" id="sc-r">0</div>
+        <div id="timer">00:00</div>
+        <div class="score" style="color:var(--blue)" id="sc-b">0</div>
+    </div>
+    <canvas id="canvas"></canvas>
+    <div id="chat-container">
+        <div id="chat-log"></div>
+        <input type="text" id="chat-input" placeholder="Mensaje...">
+    </div>
+    <div id="room-info">MODO P2P ACTIVO</div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+canvas.width = 800; canvas.height = 420;
+
+let peer, conn, isHost = false;
+let state = {
+    ball: { x: 400, y: 210, vx: 0, vy: 0 },
+    players: {},
+    score: { r: 0, b: 0 },
+    time: 0
+};
+
+// --- RED ---
+function start(host) {
+    isHost = host;
+    const n = document.getElementById('nick').value || "Jugador";
+    const a = document.getElementById('avatar').value || "7";
+    
+    peer = new Peer();
+    peer.on('open', id => {
+        if(isHost) {
+            document.getElementById('status').innerText = "ID: " + id;
+            addP(id, n, a, 1);
+            run();
+        } else {
+            const hId = document.getElementById('join-id').value;
+            conn = peer.connect(hId);
+            setup(n, a);
+        }
+    });
+
+    if(isHost) peer.on('connection', c => { conn = c; setup(n, a); });
+}
+
+function setup(n, a) {
+    conn.on('open', () => {
+        document.getElementById('menu').style.display = 'none';
+        document.getElementById('ui').style.display = 'flex';
+        if(!isHost) {
+            conn.send({ type: 'join', n, a });
+            run();
+        }
+    });
+
+    conn.on('data', data => {
+        if(isHost) {
+            if(data.type === 'join') addP(conn.peer, data.n, data.a, 2);
+            if(data.type === 'input') if(state.players[conn.peer]) state.players[conn.peer].inputs = data.inputs;
+            if(data.type === 'chat') broadcastMsg(state.players[conn.peer].n, data.msg);
+        } else {
+            if(data.type === 'sync') state = data.state;
+            if(data.type === 'chat') pushChat(data.n, data.m);
+        }
+    });
+}
+
+function addP(id, n, a, team) {
+    state.players[id] = { x: team===1?150:650, y:210, vx:0, vy:0, team, n, a, inputs:{} };
+}
+
+// --- FÍSICA ---
+function update() {
+    if(!isHost) return;
+
+    // Pelota
+    state.ball.x += state.ball.vx; state.ball.y += state.ball.vy;
+    state.ball.vx *= 0.985; state.ball.vy *= 0.985;
+
+    // Jugadores
+    for(let id in state.players) {
+        let p = state.players[id];
+        let ix = (p.inputs.r?1:0) - (p.inputs.l?1:0);
+        let iy = (p.inputs.d?1:0) - (p.inputs.u?1:0);
+        
+        if(ix!==0 || iy!==0) {
+            let m = Math.sqrt(ix*ix + iy*iy);
+            p.vx += (ix/m) * 0.45; p.vy += (iy/m) * 0.45;
+        }
+        p.x += p.vx; p.y += p.vy;
+        p.vx *= 0.93; p.vy *= 0.93;
+
+        // Colisión Jugador-Pelota
+        let d = Math.hypot(state.ball.x - p.x, state.ball.y - p.y);
+        if(d < 26) {
+            let ang = Math.atan2(state.ball.y - p.y, state.ball.x - p.x);
+            let f = p.inputs.k ? 6.5 : 1.2;
+            state.ball.vx += Math.cos(ang) * f;
+            state.ball.vy += Math.sin(ang) * f;
+        }
+    }
+
+    // Porterías y Bordes
+    if(state.ball.y > 150 && state.ball.y < 270) {
+        if(state.ball.x < 10) { state.score.b++; reset(); }
+        if(state.ball.x > 790) { state.score.r++; reset(); }
+    }
+    if(state.ball.x < 10 || state.ball.x > 790) state.ball.vx *= -1;
+    if(state.ball.y < 10 || state.ball.y > 410) state.ball.vy *= -1;
+
+    state.time += 1/60;
+    if(conn && conn.open) conn.send({ type: 'sync', state });
+}
+
+function reset() {
+    state.ball = { x: 400, y: 210, vx: 0, vy: 0 };
+    for(let id in state.players) {
+        state.players[id].x = state.players[id].team === 1 ? 150 : 650;
+        state.players[id].y = 210;
+        state.players[id].vx = 0; state.players[id].vy = 0;
+    }
+}
+
+// --- DIBUJO ---
+function draw() {
+    ctx.clearRect(0,0,800,420);
+    
+    // Campo (Lineas)
+    ctx.strokeStyle = "rgba(255,255,255,0.1)";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(400,10); ctx.lineTo(400,410); ctx.stroke();
+    ctx.beginPath(); ctx.arc(400,210,60,0,7); ctx.stroke();
+    
+    // Arcos
+    ctx.fillStyle = "rgba(255,75,75,0.3)"; ctx.fillRect(0, 150, 10, 120);
+    ctx.fillStyle = "rgba(75,134,255,0.3)"; ctx.fillRect(790, 150, 10, 120);
+
+    // Pelota (Con Sombra)
+    ctx.shadowBlur = 10; ctx.shadowColor = "white";
+    ctx.fillStyle = "white"; ctx.beginPath(); ctx.arc(state.ball.x, state.ball.y, 10, 0, 7); ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Jugadores
+    for(let id in state.players) {
+        let p = state.players[id];
+        // Glow según equipo
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = p.team === 1 ? "var(--red)" : "var(--blue)";
+        ctx.fillStyle = p.team === 1 ? "var(--red)" : "var(--blue)";
+        
+        ctx.beginPath(); ctx.arc(p.x, p.y, 15, 0, 7); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "white"; ctx.stroke();
+        
+        // Texto
+        ctx.fillStyle = "white"; ctx.textAlign = "center"; ctx.font = "bold 11px system-ui";
+        ctx.fillText(p.a, p.x, p.y + 4);
+        ctx.font = "10px system-ui"; ctx.fillText(p.n, p.x, p.y - 25);
+    }
+
+    // UI Score
+    document.getElementById('sc-r').innerText = state.score.r;
+    document.getElementById('sc-b').innerText = state.score.b;
+    let m = Math.floor(state.time/60), s = Math.floor(state.time%60);
+    document.getElementById('timer').innerText = `${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+    
+    requestAnimationFrame(draw);
+}
+
+function run() {
+    if(isHost) setInterval(update, 16);
+    draw();
+}
+
+// --- CONTROLES ---
+const keys = { u:false, d:false, l:false, r:false, k:false };
+window.onkeydown = window.onkeyup = e => {
+    if(document.activeElement.id === 'chat-input') return;
+    const v = e.type === 'keydown';
+    if(e.key === 'w' || e.key === 'ArrowUp') keys.u = v;
+    if(e.key === 's' || e.key === 'ArrowDown') keys.d = v;
+    if(e.key === 'a' || e.key === 'ArrowLeft') keys.l = v;
+    if(e.key === 'd' || e.key === 'ArrowRight') keys.r = v;
+    if(e.key === ' ') keys.k = v;
+    
+    if(isHost) { if(state.players[peer.id]) state.players[peer.id].inputs = {...keys}; }
+    else if(conn && conn.open) conn.send({ type: 'input', inputs: keys });
+};
+
+// --- CHAT ---
+document.getElementById('chat-input').onkeypress = e => {
+    if(e.key === 'Enter' && e.target.value.trim()) {
+        const m = e.target.value;
+        if(isHost) broadcastMsg(state.players[peer.id].n, m);
+        else conn.send({ type: 'chat', msg: m });
+        e.target.value = '';
+    }
+};
+
+function broadcastMsg(n, m) {
+    pushChat(n, m);
+    if(isHost && conn) conn.send({ type: 'chat', n, m });
+}
+
+function pushChat(n, m) {
+    const log = document.getElementById('chat-log');
+    const div = document.createElement('div');
+    div.className = 'chat-msg';
+    div.innerHTML = `<b style="color:var(--blue)">${n}:</b> ${m}`;
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+}
+</script>
+</body>
+</html>
